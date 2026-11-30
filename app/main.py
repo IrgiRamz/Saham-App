@@ -151,7 +151,7 @@ async def process_accumulation_background(force: bool = False):
 
 async def process_momentum_background():
     """Scan Mode AGRESIF (momentum breakout harian). Dipanggil cron Mon-Fri
-    18:00 WIB. 0 kandidat = diam (seperti swing); ada kandidat = WA terkirim."""
+    16:05 WIB. 0 kandidat = diam (seperti swing); ada kandidat = WA terkirim."""
     try:
         msg = run_momentum_scan()
         if not msg:
@@ -277,7 +277,7 @@ def trigger_momentum_scan(
     background_tasks: BackgroundTasks,
     x_cron_key: str = Header(None, alias="X-Cron-Key")
 ):
-    """Scan Mode AGRESIF (momentum breakout); dipanggil cron Mon-Fri 18:00 WIB."""
+    """Scan Mode AGRESIF (momentum breakout); dipanggil cron Mon-Fri 16:05 WIB."""
     verify_cron_key(x_cron_key)
 
     background_tasks.add_task(process_momentum_background)
