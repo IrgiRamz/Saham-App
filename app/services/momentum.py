@@ -1,7 +1,8 @@
 """
 Mode AGRESIF — Momentum Breakout Harian (keputusan Irgi, 2026-11-30).
 
-Kantong eksperimen terpisah (dana Rp2 juta) di luar struktur 40/40/20.
+Kantong eksperimen terpisah (dana Rp1 juta; keputusan Irgi 2026-11-30:
+mulai dari Rp1 juta dulu, bukan Rp2 juta) di luar struktur 40/40/20.
 Strategi: beli saham likuid yang menutup di/nyaris di high 1 bulan dengan
 lonjakan volume dan kenaikan harian terkendali. Keputusan dari data CLOSE
 (bukan intraday): scan 18:00 WIB, eksekusi besok pagi. Bukan scalping.
@@ -42,8 +43,8 @@ VOL_SURGE = 1.5
 BREAKOUT_TOL = 0.99          # close >= 99% dari High.1M
 SL_PCT = 5.0
 TP1_PCT = 15.0
-POSITION_RP = 800_000        # acuan ukuran posisi per sinyal
-POCKET_RP = 2_000_000
+POSITION_RP = 400_000        # acuan posisi per sinyal (risiko 2% = Rp20 rb, SL 5%)
+POCKET_RP = 1_000_000
 MAX_SHOWN = 3
 BATCH = 150
 
@@ -155,7 +156,7 @@ def run_momentum_scan() -> Optional[str]:
     lines: List[str] = []
     if cands:
         lines += ["🔥 *SINYAL AGRESIF — MOMENTUM BREAKOUT* 🔥",
-                  "_Kantong eksperimen Rp2 juta. Bukan sinyal swing._", ""]
+                  "_Kantong eksperimen Rp1 juta. Bukan sinyal swing._", ""]
         for c in cands:
             lines += [
                 f"📌 *{c['ticker']}* — tutup {_fmt_rp(c['close'])} ({c['change']:+.1f}% hari ini)",
@@ -172,7 +173,7 @@ def run_momentum_scan() -> Optional[str]:
         ]
     else:
         lines += ["📡 *RADAR AGRESIF — belum ada sinyal hari ini*",
-                  "_Kantong eksperimen Rp2 juta. Nama-nama di bawah BELUM sinyal._", ""]
+                  "_Kantong eksperimen Rp1 juta. Nama-nama di bawah BELUM sinyal._", ""]
     if radar:
         if cands:
             lines += ["", "📡 *RADAR* (nyaris lolos, pantau besok, jangan dibeli dulu):"]
