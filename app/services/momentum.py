@@ -64,14 +64,29 @@ def _num(row: Optional[Dict[str, Any]], key: str) -> Optional[float]:
     return None if math.isnan(f) else f
 
 
-def scan_momentum() -> List[Dict[str, Any]]:
-    tickers = get_all_idx_tickers()
+RADAR_TOL = 0.97             # radar: close >= 97% High.1M
+RADAR_VOL = 1.2              # radar: volume >= 1,2x rata-rata 30 hari
+RADAR_CHANGE_MIN = 1.0
+RADAR_CHANGE_MAX = 9.5
+RADAR_RSI_MAX = 78.0
+MAX_RADAR = 3
+
+
+def _scan_all() -> (List[Dict[str, Any]], List[Dict[str, Any]]):
+    """Satu sapuan: (sinyal penuh, radar nyaris lolos). Radar = lolos gerbang
+    keras (harga + turnover) dan dekat di semua gerbang lain; ditampilkan
+    sebagai pantauan, BUKAN sinyal beli (permintaan Irgi 2026-11-30:
+    rekomendasi jangan cuma 1 nama, 2-3 nama masuk radar)."""
+    # get_all_idx_tickers() mengembalikan kode SUDAH ber suffix .JK
+    # (mis. "BUMI.JK"); normalkan dulu ke kode polos agar simbol TV benar.
+    tickers = [str(t).upper().replace(".JK", "") for t in get_all_idx_tickers()]
     symbols = [to_tv_symbol(t + ".JK") for t in tickers]
     rows: Dict[str, Dict[str, Any]] = {}
     for i in range(0, len(symbols), BATCH):
         rows.update(tv_scan(symbols[i:i + BATCH], COLUMNS))
 
-    found: List[Dict[str, Any]] = []
+    signals: List[Dict[str, Any]] = []
+    radar: List[Dict[str, Any]] = []
     for t in tickers:
         row = rows.get(to_tv_symbol(t + ".JK"))
         close = _num(row, "close")
@@ -87,28 +102,43 @@ def scan_momentum() -> List[Dict[str, Any]]:
             continue
         if turnover < MIN_TURNOVER:
             continue
+        if avg30 <= 0 or high1m <= 0:
+            continue
+        vol_ratio = vol / avg30
+        missing: List[str] = []
         if not (CHANGE_MIN <= change <= CHANGE_MAX):
-            continue
+            missing.append(f"naik harian {change:+.1f}% di luar 2–8%")
         if rsi >= RSI_MAX:
-            continue
-        if avg30 <= 0 or vol < VOL_SURGE * avg30:
-            continue
+            missing.append(f"RSI {rsi:.0f} kepanasan")
+        if vol_ratio < VOL_SURGE:
+            missing.append(f"volume baru {vol_ratio:.2f}x (perlu 1,5x)")
         if close < BREAKOUT_TOL * high1m:
-            continue
+            missing.append(f"belum tembus high 1 bln (perlu >= {_fmt_rp(BREAKOUT_TOL * high1m)})")
         entry = int(close)
-        sl = round_to_idx_tick(entry * (1 - SL_PCT / 100))
-        tp1 = round_to_idx_tick(entry * (1 + TP1_PCT / 100))
-        lots = max(1, int(POSITION_RP // (entry * 100)))
-        found.append({
-            "ticker": t.upper(), "close": entry, "change": change, "rsi": rsi,
-            "turnover": turnover, "high1m": high1m,
-            "sl": sl, "tp1": tp1, "lots": lots,
-            "risk_rp": lots * 100 * (entry - sl),
-            "position_rp": lots * 100 * entry,
-        })
-    found.sort(key=lambda c: c["turnover"], reverse=True)
-    logger.info(f"[AGRESIF] {len(found)} kandidat momentum breakout lolos.")
-    return found[:MAX_SHOWN]
+        base = {"ticker": t.upper(), "close": entry, "change": change,
+                "rsi": rsi, "turnover": turnover, "high1m": high1m,
+                "vol_ratio": vol_ratio}
+        if not missing:
+            sl = round_to_idx_tick(entry * (1 - SL_PCT / 100))
+            tp1 = round_to_idx_tick(entry * (1 + TP1_PCT / 100))
+            lots = max(1, int(POSITION_RP // (entry * 100)))
+            signals.append({**base,
+                            "sl": sl, "tp1": tp1, "lots": lots,
+                            "risk_rp": lots * 100 * (entry - sl),
+                            "position_rp": lots * 100 * entry})
+        elif (close >= RADAR_TOL * high1m and vol_ratio >= RADAR_VOL
+              and RADAR_CHANGE_MIN <= change <= RADAR_CHANGE_MAX
+              and rsi < RADAR_RSI_MAX):
+            radar.append({**base, "missing": missing})
+    signals.sort(key=lambda c: c["turnover"], reverse=True)
+    radar.sort(key=lambda c: c["turnover"], reverse=True)
+    logger.info(f"[AGRESIF] {len(signals)} sinyal penuh, {len(radar)} radar.")
+    return signals[:MAX_SHOWN], radar[:MAX_RADAR]
+
+
+def scan_momentum() -> List[Dict[str, Any]]:
+    signals, _ = _scan_all()
+    return signals
 
 
 def _fmt_rp(v: float) -> str:
@@ -116,25 +146,39 @@ def _fmt_rp(v: float) -> str:
 
 
 def run_momentum_scan() -> Optional[str]:
-    """Pesan WA sinyal agresif, atau None bila tidak ada kandidat (diam)."""
-    cands = scan_momentum()
-    if not cands:
-        logger.info("[AGRESIF] Tidak ada kandidat. Silent mode.")
+    """Pesan WA mode agresif: sinyal penuh (kalau ada) + radar pantauan.
+    None hanya bila sinyal DAN radar sama-sama kosong (diam)."""
+    cands, radar = _scan_all()
+    if not cands and not radar:
+        logger.info("[AGRESIF] Sinyal dan radar kosong. Silent mode.")
         return None
-    lines = ["🔥 *SINYAL AGRESIF — MOMENTUM BREAKOUT* 🔥",
-             "_Kantong eksperimen Rp2 juta. Bukan sinyal swing._", ""]
-    for c in cands:
+    lines: List[str] = []
+    if cands:
+        lines += ["🔥 *SINYAL AGRESIF — MOMENTUM BREAKOUT* 🔥",
+                  "_Kantong eksperimen Rp2 juta. Bukan sinyal swing._", ""]
+        for c in cands:
+            lines += [
+                f"📌 *{c['ticker']}* — tutup {_fmt_rp(c['close'])} ({c['change']:+.1f}% hari ini)",
+                f"   High 1 bln {_fmt_rp(c['high1m'])} | RSI {c['rsi']:.0f} | Turnover {_fmt_rp(c['turnover'])}",
+                f"   🛡️ SL {_fmt_rp(c['sl'])} (-{SL_PCT:.0f}%) | 🎯 TP1 {_fmt_rp(c['tp1'])} (+{TP1_PCT:.0f}%, jual separuh, sisa trailing -7%)",
+                f"   Ukuran acuan: {c['lots']} lot (±{_fmt_rp(c['position_rp'])}, risiko ±{_fmt_rp(c['risk_rp'])})",
+                "",
+            ]
         lines += [
-            f"📌 *{c['ticker']}* — tutup {_fmt_rp(c['close'])} ({c['change']:+.1f}% hari ini)",
-            f"   High 1 bln {_fmt_rp(c['high1m'])} | RSI {c['rsi']:.0f} | Turnover {_fmt_rp(c['turnover'])}",
-            f"   🛡️ SL {_fmt_rp(c['sl'])} (-{SL_PCT:.0f}%) | 🎯 TP1 {_fmt_rp(c['tp1'])} (+{TP1_PCT:.0f}%, jual separuh, sisa trailing -7%)",
-            f"   Ukuran acuan: {c['lots']} lot (±{_fmt_rp(c['position_rp'])}, risiko ±{_fmt_rp(c['risk_rp'])})",
-            "",
+            "⏰ *Beli besok pagi* di pembukaan. Gap up > +3% dari harga tutup sinyal = SKIP. Gap down < -3% = SKIP.",
+            "Maks 2 posisi barengan. Maks pegang 10 hari bursa. SL tidak boleh digeser.",
+            "Rem: -10% bulan ini = berhenti. -20% total = eksperimen selesai.",
+            "Lapor tiap hasil trade ke chat Saham buat jurnal.",
         ]
-    lines += [
-        "⏰ *Beli besok pagi* di pembukaan. Gap up > +3% dari harga tutup sinyal = SKIP. Gap down < -3% = SKIP.",
-        "Maks 2 posisi barengan. Maks pegang 10 hari bursa. SL tidak boleh digeser.",
-        "Rem: -10% bulan ini = berhenti. -20% total = eksperimen selesai.",
-        "Lapor tiap hasil trade ke chat Saham buat jurnal.",
-    ]
+    else:
+        lines += ["📡 *RADAR AGRESIF — belum ada sinyal hari ini*",
+                  "_Kantong eksperimen Rp2 juta. Nama-nama di bawah BELUM sinyal._", ""]
+    if radar:
+        if cands:
+            lines += ["", "📡 *RADAR* (nyaris lolos, pantau besok, jangan dibeli dulu):"]
+        for c in radar:
+            lines += [
+                f"👀 *{c['ticker']}* — tutup {_fmt_rp(c['close'])} ({c['change']:+.1f}%)",
+                f"   Kurang: {'; '.join(c['missing'])}",
+            ]
     return "\n".join(lines)
