@@ -8,6 +8,7 @@ from app.config import settings
 from app.services.screener import screener_service
 from app.services.scalper import run_scalp_scan, build_scalp_reminder
 from app.services.accumulator import build_accumulation_report
+from app.services.momentum import run_momentum_scan
 from app.services.notifier import notifier_service
 
 # Logging Setup
@@ -148,6 +149,19 @@ async def process_accumulation_background(force: bool = False):
     except Exception as exc:
         logger.error(f"Error pada process_accumulation_background: {exc}")
 
+async def process_momentum_background():
+    """Scan Mode AGRESIF (momentum breakout harian). Dipanggil cron Mon-Fri
+    18:00 WIB. 0 kandidat = diam (seperti swing); ada kandidat = WA terkirim."""
+    try:
+        msg = run_momentum_scan()
+        if not msg:
+            logger.info("[AGRESIF] Tidak ada sinyal. Diam.")
+            return
+        await notifier_service.send_message(message=msg)
+        logger.info("[AGRESIF] Sinyal momentum terkirim.")
+    except Exception as exc:
+        logger.error(f"Error pada process_momentum_background: {exc}")
+
 async def process_scalp_reminder_background():
     """Pengingat tutup posisi scalp 15:15 WIB. Diam bila hari ini tidak ada
     sinyal scalp terkirim atau pengingat sudah terkirim (anti dobel)."""
@@ -255,6 +269,22 @@ def trigger_accumulation_report(
     return ScanResponse(
         status="success",
         message="Proses laporan Akumulasi bulanan dimulai di latar belakang.",
+        timestamp=datetime.now().isoformat()
+    )
+
+@app.post("/api/v1/momentum", status_code=status.HTTP_202_ACCEPTED, response_model=ScanResponse)
+def trigger_momentum_scan(
+    background_tasks: BackgroundTasks,
+    x_cron_key: str = Header(None, alias="X-Cron-Key")
+):
+    """Scan Mode AGRESIF (momentum breakout); dipanggil cron Mon-Fri 18:00 WIB."""
+    verify_cron_key(x_cron_key)
+
+    background_tasks.add_task(process_momentum_background)
+
+    return ScanResponse(
+        status="success",
+        message="Proses scan Agresif (momentum breakout) dimulai di latar belakang.",
         timestamp=datetime.now().isoformat()
     )
 
