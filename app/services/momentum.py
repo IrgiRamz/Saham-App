@@ -5,7 +5,7 @@ Kantong eksperimen terpisah (dana Rp1 juta; keputusan Irgi 2026-11-30:
 mulai dari Rp1 juta dulu, bukan Rp2 juta) di luar struktur 40/40/20.
 Strategi: beli saham likuid yang menutup di/nyaris di high 1 bulan dengan
 lonjakan volume dan kenaikan harian terkendali. Keputusan dari data CLOSE
-(bukan intraday): scan 18:00 WIB, eksekusi besok pagi. Bukan scalping.
+(bukan intraday): scan 16:05 WIB (tepat setelah penutupan), eksekusi besok pagi. Bukan scalping.
 
 Aturan (SPEC-AGRESIF.md):
 - Harga Rp100–5.000; turnover >= Rp10 miliar (wajib likuid).
