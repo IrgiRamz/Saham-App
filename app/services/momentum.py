@@ -19,9 +19,16 @@ Aturan (SPEC-AGRESIF.md):
 - Rem: -10% sebulan berhenti; -20% total eksperimen selesai (jurnal via chat).
 - Beli besok pagi: gap up > +3% dari close sinyal = skip; gap down < -3% = skip.
 - 0 kandidat = diam (seperti swing).
+- FILTER DIVIDEN (keputusan Irgi 2026-12-04, buntut sinyal ADRO yang ternyata
+  breakout buruan dividen): saham yang ex-dividennya jatuh dalam 15 hari
+  kalender ke depan DIBLOKIR TOTAL dari sinyal maupun radar. Daftar blokir
+  di data/dividend_blocks.json, diperbarui harian dari pengumuman resmi.
 """
+import json
 import logging
 import math
+import os
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.screener import (
@@ -72,6 +79,34 @@ RADAR_CHANGE_MAX = 9.5
 RADAR_RSI_MAX = 78.0
 MAX_RADAR = 3
 
+WIB = timezone(timedelta(hours=7))
+DIV_BLOCK_DAYS = 15          # ex-dividen <= 15 hari kalender lagi = blokir
+_BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+DIV_BLOCK_PATH = os.path.join(_BASE_DIR, "data", "dividend_blocks.json")
+
+
+def _dividend_blocks() -> Dict[str, date]:
+    """Daftar blokir dividen: {ticker: tanggal ex-dividen}. Diperbarui harian
+    (job 15:30 WIB) dari pengumuman dividen resmi. File hilang/rusak = daftar
+    kosong + peringatan di log (scan tetap jalan)."""
+    try:
+        with open(DIV_BLOCK_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        logger.warning("[AGRESIF] File blokir dividen tidak ada; filter nonaktif.")
+        return {}
+    except Exception as exc:
+        logger.warning(f"[AGRESIF] File blokir dividen rusak ({exc}); filter nonaktif.")
+        return {}
+    out: Dict[str, date] = {}
+    for t, s in (raw or {}).items():
+        try:
+            out[str(t).upper()] = datetime.strptime(str(s), "%Y-%m-%d").date()
+        except Exception:
+            continue
+    return out
+
 
 def _scan_all() -> (List[Dict[str, Any]], List[Dict[str, Any]]):
     """Satu sapuan: (sinyal penuh, radar nyaris lolos). Radar = lolos gerbang
@@ -86,6 +121,8 @@ def _scan_all() -> (List[Dict[str, Any]], List[Dict[str, Any]]):
     for i in range(0, len(symbols), BATCH):
         rows.update(tv_scan(symbols[i:i + BATCH], COLUMNS))
 
+    blocks = _dividend_blocks()
+    today = datetime.now(WIB).date()
     signals: List[Dict[str, Any]] = []
     radar: List[Dict[str, Any]] = []
     for t in tickers:
@@ -104,6 +141,11 @@ def _scan_all() -> (List[Dict[str, Any]], List[Dict[str, Any]]):
         if turnover < MIN_TURNOVER:
             continue
         if avg30 <= 0 or high1m <= 0:
+            continue
+        ex_div = blocks.get(t.upper())
+        if ex_div is not None and today < ex_div <= today + timedelta(days=DIV_BLOCK_DAYS):
+            logger.info(f"[AGRESIF] {t} diblokir: ex-dividen {ex_div} "
+                        f"dalam {DIV_BLOCK_DAYS} hari (aturan Irgi 2026-12-04).")
             continue
         vol_ratio = vol / avg30
         missing: List[str] = []
