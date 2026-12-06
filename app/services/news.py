@@ -50,7 +50,26 @@ EMITENNEWS_PAGES = [
 HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; SahamAppNews/1.0)"}
 HTTP_TIMEOUT = 25.0
 
-_ticker_pattern: Optional[re.Pattern] = None
+# Kode emiten yang BENTROK dengan kata umum bahasa Indonesia/Inggris
+# (LABA = laba/profit, EMAS = emas/gold, BANK, BALI, KOTA = kota/city, dst).
+# Kode-kode ini hanya dihitung sebagai sebutan emiten bila tertulis HURUF
+# BESAR SEMUA, persis seperti media menulis kode saham; penyebutan kata
+# umumnya ("laba bersih naik", "generasi emas") hampir selalu huruf kecil /
+# kapital awal saja. Tanpa penjagaan ini timeline emiten seperti EMAS dan
+# LABA akan penuh berita yang sebenarnya bukan tentang perusahaannya.
+HOMOGRAPH_CODES = {
+    "AGAR", "ANDI", "AREA", "ARMY", "AUTO", "BABY", "BACA", "BALI", "BANK",
+    "BATA", "BELL", "BEST", "BOSS", "BUKA", "BULL", "CAMP", "CITY", "DEAL",
+    "EAST", "EMAS", "FAST", "FILE", "FILM", "FIRE", "FISH", "FOOD", "GOLD",
+    "GOTO", "HEAL", "HERO", "HILL", "HOME", "ICON", "JAWA", "KAYU", "KOIN",
+    "KOTA", "LABA", "LUCK", "MARI", "MASA", "MAYA", "NUSA", "PACK", "PALM",
+    "POLA", "POLL", "POLY", "POOL", "PORT", "PURE", "RAJA", "RODA", "ROTI",
+    "SAFE", "SAME", "SILO", "SOFA", "SURE", "TAXI", "TECH", "TOBA", "TOPS",
+    "TRUE", "TYRE", "WINS", "WOOD", "ZONE", "ZINC",
+}
+
+_pattern_ci: Optional[re.Pattern] = None
+_pattern_cs: Optional[re.Pattern] = None
 
 
 def _codes() -> List[str]:
@@ -58,22 +77,30 @@ def _codes() -> List[str]:
     return [str(t).upper().replace(".JK", "") for t in get_all_idx_tickers()]
 
 
-def _get_ticker_pattern() -> re.Pattern:
-    """Satu regex gabungan semua kode sebagai kata utuh (case-insensitive)."""
-    global _ticker_pattern
-    if _ticker_pattern is None:
-        codes = sorted(_codes(), key=len, reverse=True)
-        _ticker_pattern = re.compile(
-            r"\b(" + "|".join(re.escape(c) for c in codes) + r")\b",
+def _get_patterns() -> tuple:
+    """(regex case-insensitive untuk kode umum, regex case-sensitive untuk
+    kode homograf). Keduanya word-boundary."""
+    global _pattern_ci, _pattern_cs
+    if _pattern_ci is None:
+        codes = _codes()
+        normal = sorted((c for c in codes if c not in HOMOGRAPH_CODES),
+                        key=len, reverse=True)
+        homo = sorted((c for c in codes if c in HOMOGRAPH_CODES),
+                      key=len, reverse=True)
+        _pattern_ci = re.compile(
+            r"\b(" + "|".join(re.escape(c) for c in normal) + r")\b",
             re.IGNORECASE,
         )
-    return _ticker_pattern
+        _pattern_cs = re.compile(r"\b(" + "|".join(re.escape(c) for c in homo) + r")\b")
+    return _pattern_ci, _pattern_cs
 
 
 def _match_tickers(text: str) -> List[str]:
     if not text:
         return []
-    found = {m.group(1).upper() for m in _get_ticker_pattern().finditer(text)}
+    pat_ci, pat_cs = _get_patterns()
+    found = {m.group(1).upper() for m in pat_ci.finditer(text)}
+    found |= {m.group(1) for m in pat_cs.finditer(text)}
     return sorted(found)
 
 
