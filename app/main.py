@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 from fastapi import FastAPI, Header, HTTPException, BackgroundTasks, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from app.config import settings
@@ -10,6 +11,8 @@ from app.services.scalper import run_scalp_scan, build_scalp_reminder
 from app.services.accumulator import build_accumulation_report
 from app.services.momentum import run_momentum_scan
 from app.services.notifier import notifier_service
+from app.services.news import fetch_news
+from app.services.terminal import build_home_page, build_not_found_page, build_stock_page, is_known_ticker
 
 # Logging Setup
 logging.basicConfig(
@@ -175,13 +178,20 @@ async def process_scalp_reminder_background():
     except Exception as exc:
         logger.error(f"Error pada process_scalp_reminder_background: {exc}")
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def read_root():
-    # Jangan bocorkan nomor target, URL gateway, atau device id ke publik.
-    return {
-        "app": "Saham App - BEI Swing Signal Detector",
-        "status": "running"
-    }
+    """Terminal Saham: halaman pencarian kode saham (fitur web, 2026-12-06).
+    Halaman ini publik-readonly: tidak menampilkan nomor target, URL gateway,
+    atau data sensitif apa pun."""
+    return build_home_page()
+
+@app.get("/saham/{ticker}", response_class=HTMLResponse)
+def stock_page(ticker: str):
+    """Halaman per saham: chart TradingView, trading plan Swing + Agresif,
+    peringatan dividen, dan timeline berita emiten."""
+    if not is_known_ticker(ticker):
+        return HTMLResponse(content=build_not_found_page(ticker), status_code=404)
+    return build_stock_page(ticker)
 
 @app.get("/health")
 def health_check():
@@ -287,6 +297,26 @@ def trigger_momentum_scan(
         message="Proses scan Agresif (momentum breakout) dimulai di latar belakang.",
         timestamp=datetime.now().isoformat()
     )
+
+@app.post("/api/v1/fetch-news")
+def trigger_fetch_news(
+    x_cron_key: str = Header(None, alias="X-Cron-Key")
+):
+    """Pengambilan berita emiten (CNBC Indonesia RSS + EmitenNews) untuk
+    Terminal Saham; dipanggil cron tiap 30 menit. Sengaja SINKRON (bukan
+    background) agar pemanggil langsung menerima ringkasan hasil siklus:
+    berapa entri baru dan total tersimpan di data/news.json."""
+    verify_cron_key(x_cron_key)
+
+    result = fetch_news()
+    return {
+        "status": "success",
+        "message": f"Siklus berita selesai: +{result['added']} entri baru, total {result['total']} tersimpan.",
+        "added": result["added"],
+        "total": result["total"],
+        "sources": result["sources"],
+        "timestamp": datetime.now().isoformat()
+    }
 
 @app.post("/api/v1/scalp-reminder", status_code=status.HTTP_202_ACCEPTED, response_model=ScanResponse)
 def trigger_scalp_reminder(
