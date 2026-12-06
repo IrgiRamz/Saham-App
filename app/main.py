@@ -10,6 +10,7 @@ from app.services.screener import screener_service
 from app.services.scalper import run_scalp_scan, build_scalp_reminder
 from app.services.accumulator import build_accumulation_report
 from app.services.momentum import run_momentum_scan
+from app.services.scan_store import record_swing
 from app.services.notifier import notifier_service
 from app.services.news import fetch_news
 from app.services.terminal import build_home_page, build_not_found_page, build_stock_page, is_known_ticker
@@ -53,6 +54,11 @@ async def process_stock_scan_background():
     logger.info("Background task scan saham dimulai.")
     try:
         signals = screener_service.run_screening()
+
+        # Persistensi untuk Terminal Saham (seksi "Sinyal Terakhir"); dicatat
+        # untuk SEMUA hasil scan (termasuk bearish/0 sinyal) dan kegagalannya
+        # tidak boleh menggagalkan alur WA di bawah.
+        record_swing(signals)
 
         # Check 1: Market Regime IHSG Bearish (Silent Exit - Tidak Kirim Pesan WA)
         if signals and len(signals) == 1 and signals[0].get("is_market_bearish"):
