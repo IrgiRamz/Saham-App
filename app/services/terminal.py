@@ -3,7 +3,9 @@ Terminal Saham — halaman web pertama Saham-App (disetujui Irgi 2026-12-06).
 
 Dua halaman server-rendered, ringan, responsif HP:
 - GET /               : pencarian kode saham (autocomplete 623 ticker lokal)
-                        + berita terbaru lintas emiten.
+                        + seksi "Sinyal Terakhir" (hasil scan Swing & Agresif
+                        dari data/latest_scans.json) + berita terbaru lintas
+                        emiten.
 - GET /saham/{ticker} : header harga, chart widget TradingView, panel
                         Trading Plan versi SWING (rumus screener) dan versi
                         AGRESIF (rumus momentum), peringatan blokir dividen,
@@ -22,6 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services import news as news_service
 from app.services.momentum import DIV_BLOCK_DAYS, _dividend_blocks
+from app.services.scan_store import load_latest_scans
 from app.services.screener import (
     JAKARTA_TZ,
     get_all_idx_tickers,
@@ -141,6 +144,75 @@ def _page(title: str, body: str) -> str:
 
 
 # ------------------------------------------------------------------ beranda
+def _scan_signal_row(code: str, inner: str) -> str:
+    return (f"<div class=\"news-item\"><a class=\"badge\" href=\"/saham/{_esc(code)}\">"
+            f"{_esc(code)}</a>{inner}</div>")
+
+
+def _latest_scans_html() -> str:
+    """Seksi "Sinyal Terakhir" di beranda (permintaan Irgi 2026-12-06):
+    hasil scan Swing + Agresif terakhir dari data/latest_scans.json.
+    File belum ada / kedua grup kosong = seksi tidak ditampilkan."""
+    data = load_latest_scans()
+    if not data:
+        return ""
+    groups: List[str] = []
+
+    swing = data.get("swing") or {}
+    if swing:
+        sigs = swing.get("signals") or []
+        if sigs:
+            rows = []
+            for s in sigs:
+                rows.append(_scan_signal_row(s.get("ticker", ""),
+                    f"Tutup {_fmt_rp(s.get('close'))} · "
+                    f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
+                    f"TP <span class=\"plan-tp\">{_fmt_rp(s.get('tp'))}</span>"))
+            sw_rows = "".join(rows)
+        else:
+            sw_rows = "<p class=\"muted\">0 sinyal pada scan terakhir.</p>"
+        groups.append(
+            f"<p style=\"margin:14px 0 4px\"><b>📊 Swing</b> "
+            f"<span class=\"muted\">scan terakhir: {_esc(_fmt_dt(swing.get('scanned_at', '')))}</span></p>"
+            f"{sw_rows}")
+
+    agresif = data.get("agresif") or {}
+    if agresif:
+        sigs = agresif.get("signals") or []
+        if sigs:
+            rows = []
+            for s in sigs:
+                rows.append(_scan_signal_row(s.get("ticker", ""),
+                    f"Tutup {_fmt_rp(s.get('close'))} ({_fmt_pct(s.get('change'))}) · "
+                    f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
+                    f"TP1 <span class=\"plan-tp\">{_fmt_rp(s.get('tp1'))}</span> · "
+                    f"{_esc(s.get('lots', ''))} lot"))
+            ag_rows = "".join(rows)
+        else:
+            ag_rows = "<p class=\"muted\">0 sinyal pada scan terakhir.</p>"
+        radar = agresif.get("radar") or []
+        radar_html = ""
+        if radar:
+            rows = []
+            for r in radar:
+                kurang = "; ".join(str(m) for m in (r.get("missing") or []))
+                rows.append(_scan_signal_row(r.get("ticker", ""),
+                    f"Tutup {_fmt_rp(r.get('close'))} ({_fmt_pct(r.get('change'))})"
+                    f"<div class=\"muted\">Kurang: {_esc(kurang)}</div>"))
+            radar_html = ("<p style=\"margin:12px 0 4px\"><b>📡 Radar</b> "
+                          "<span class=\"muted\">pantauan saja, BUKAN sinyal beli</span></p>"
+                          + "".join(rows))
+        groups.append(
+            f"<p style=\"margin:14px 0 4px\"><b>🔥 Agresif</b> "
+            f"<span class=\"muted\">scan terakhir: {_esc(_fmt_dt(agresif.get('scanned_at', '')))}</span></p>"
+            f"{ag_rows}{radar_html}")
+
+    if not groups:
+        return ""
+    return (f"<div class=\"card\"><h2>🎯 Sinyal Terakhir</h2>"
+            f"{''.join(groups)}</div>")
+
+
 def build_home_page() -> str:
     codes = known_codes()
     latest = news_service.load_news()[:15]
@@ -167,6 +239,7 @@ def build_home_page() -> str:
       </div>
       <p class="muted">{len(codes)} emiten terdaftar.</p>
     </div>
+    {_latest_scans_html()}
     <div class="card">
       <h2>📰 Berita Terbaru</h2>
       {news_html}
