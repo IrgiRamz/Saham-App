@@ -24,7 +24,16 @@ class GoWANotifier:
         """
         Mengirim pesan teks ke WhatsApp melalui GoWA REST API (/send/message).
         Mendukung HTTP Basic Auth & verbose logging.
+
+        Bila WA_NOTIFICATIONS_ENABLED=false (keputusan Irgi 2026-12-06), pesan
+        dilewati TANPA menghubungi GoWA sama sekali dan fungsi mengembalikan
+        True (dianggap tertangani, bukan error) supaya semua pemanggil,
+        termasuk endpoint test-wa, tidak mengira terjadi kegagalan.
         """
+        if not settings.WA_NOTIFICATIONS_ENABLED:
+            logger.info("[WA] Notifikasi dimatikan (WA_NOTIFICATIONS_ENABLED=false), pesan dilewati.")
+            return True
+
         target_phone = phone or self.default_target_phone
         endpoint = f"{self.base_url}/send/message"
         
