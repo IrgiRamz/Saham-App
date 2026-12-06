@@ -31,6 +31,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services.scan_store import record_agresif
 from app.services.screener import (
     get_all_idx_tickers,
     round_to_idx_tick,
@@ -192,6 +193,9 @@ def run_momentum_scan() -> Optional[str]:
     """Pesan WA mode agresif: sinyal penuh (kalau ada) + radar pantauan.
     None hanya bila sinyal DAN radar sama-sama kosong (diam)."""
     cands, radar = _scan_all()
+    # Persistensi untuk Terminal Saham (seksi "Sinyal Terakhir"); kegagalan
+    # menulis tidak boleh menggagalkan WA (record_agresif menelan exception).
+    record_agresif(cands, radar)
     if not cands and not radar:
         logger.info("[AGRESIF] Sinyal dan radar kosong. Silent mode.")
         return None
