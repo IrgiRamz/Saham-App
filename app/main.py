@@ -217,7 +217,15 @@ async def test_whatsapp_connection(
 
     logger.info(f"Memicu test kirim pesan WA ke {phone}...")
     success = await notifier_service.send_message(message=msg, phone=phone)
-    
+
+    if not settings.WA_NOTIFICATIONS_ENABLED:
+        return {
+            "status": "skipped",
+            "message": "Notifikasi WA dimatikan (WA_NOTIFICATIONS_ENABLED=false); pesan tes dilewati dan tidak dikirim ke GoWA.",
+            "target_phone": phone,
+            "timestamp": datetime.now().isoformat()
+        }
+
     if success:
         return {
             "status": "success",
