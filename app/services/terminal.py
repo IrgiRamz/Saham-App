@@ -42,6 +42,14 @@ PAGE_COLUMNS = [
 ]
 AGRESIF_POSITION_RP = 400_000
 
+# Tampilan berita (permintaan Irgi 2026-12-07): hanya berita 3 hari terakhir
+# yang ditampilkan, awalnya ringkas; sisanya di balik tombol "Lihat
+# selengkapnya". Ini murni filter tampilan — data di data/news.json tetap
+# disimpan dengan retensi 30 hari oleh news.py.
+NEWS_WINDOW_DAYS = 3
+HOME_NEWS_SHOWN = 8
+STOCK_NEWS_SHOWN = 5
+
 _MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
               "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
@@ -76,6 +84,10 @@ ul.check li { padding: 3px 0; font-size: .92rem; }
 .banner-err { background: #fff4e0; border: 1px solid #f0d29a; color: #6d4c00; }
 .news-item { padding: 10px 0; border-bottom: 1px solid #eef1f4; }
 .news-item:last-child { border-bottom: none; }
+.see-more { margin-top: 10px; padding: 9px 14px; font-size: .9rem; font-weight: 600;
+            color: #0b62c4; background: #e8f0fe; border: 1px solid #c9dcfb;
+            border-radius: 8px; cursor: pointer; width: 100%; }
+.see-more:hover { background: #d7e6fd; }
 .badge { display: inline-block; background: #e8f0fe; color: #0b62c4; border-radius: 6px;
          padding: 1px 7px; font-size: .78rem; font-weight: 700; margin-right: 6px; }
 .search-box { position: relative; max-width: 520px; }
@@ -126,6 +138,44 @@ def _fmt_dt(iso_str: str) -> str:
         return f"{dt.day} {_MONTHS_ID[dt.month - 1]} {dt.year}, {dt:%H:%M} WIB"
     except Exception:
         return str(iso_str)
+
+
+def _recent_news(items: List[Dict[str, Any]],
+                 days: int = NEWS_WINDOW_DAYS) -> List[Dict[str, Any]]:
+    """Saring item berita ke jendela `days` hari terakhir (acuan WIB),
+    terbaru dulu. Item dengan published_at tak terbaca dibuang."""
+    cutoff = datetime.now(JAKARTA_TZ) - timedelta(days=days)
+    out: List[Dict[str, Any]] = []
+    for it in items:
+        try:
+            dt = datetime.fromisoformat(str(it.get("published_at", "")))
+        except Exception:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=JAKARTA_TZ)
+        if dt >= cutoff:
+            out.append(it)
+    out.sort(key=lambda it: str(it.get("published_at", "")), reverse=True)
+    return out
+
+
+def _with_see_more(rows_html: List[str], limit: int, uid: str) -> str:
+    """Gabung baris berita: `limit` pertama tampil langsung, sisanya di
+    wadah tersembunyi yang dibuka tombol "Lihat selengkapnya" (JS vanilla
+    inline, tanpa reload). Tanpa sisa = tanpa tombol."""
+    if len(rows_html) <= limit:
+        return "".join(rows_html)
+    extra = len(rows_html) - limit
+    label = f"Lihat selengkapnya ({extra} berita lagi)"
+    toggle = (
+        f"<div id=\"more-{uid}\" style=\"display:none\">{''.join(rows_html[limit:])}</div>"
+        f"<button type=\"button\" class=\"see-more\" data-label=\"{_esc(label)}\" "
+        f"onclick=\"var d=document.getElementById('more-{uid}');"
+        f"var open=d.style.display!=='none';"
+        f"d.style.display=open?'none':'block';"
+        f"this.textContent=open?this.dataset.label:'Tutup';\">{_esc(label)}</button>"
+    )
+    return "".join(rows_html[:limit]) + toggle
 
 
 def known_codes() -> List[str]:
@@ -215,7 +265,7 @@ def _latest_scans_html() -> str:
 
 def build_home_page() -> str:
     codes = known_codes()
-    latest = news_service.load_news()[:15]
+    latest = _recent_news(news_service.load_news())
     news_html = ""
     if latest:
         rows = []
@@ -226,9 +276,9 @@ def build_home_page() -> str:
                 f"<a href=\"{_esc(it.get('url', ''))}\" target=\"_blank\" rel=\"noopener\">{_esc(it.get('title', ''))}</a>"
                 f"<div class=\"muted\">{_esc(it.get('source', ''))} · {_esc(_fmt_dt(it.get('published_at', '')))}</div></div>"
             )
-        news_html = "".join(rows)
+        news_html = _with_see_more(rows, HOME_NEWS_SHOWN, "home")
     else:
-        news_html = "<p class=\"muted\">Belum ada berita tercatat. Layanan berita berjalan tiap 30 menit.</p>"
+        news_html = "<p class=\"muted\">Tidak ada berita dalam 3 hari terakhir.</p>"
     body = f"""
     <div class="card">
       <h1>📈 Terminal Saham</h1>
@@ -448,8 +498,8 @@ def build_stock_page(ticker: str) -> str:
     if row and close:
         plans = f"<div class=\"plans\">{_swing_plan(row, close)}{_agresif_plan(row, close)}</div>"
 
-    # ---- timeline berita
-    items = news_service.news_for_ticker(code)
+    # ---- timeline berita (jendela 3 hari terakhir + see more)
+    items = _recent_news(news_service.news_for_ticker(code))
     if items:
         rows_html = []
         for it in items:
@@ -457,9 +507,9 @@ def build_stock_page(ticker: str) -> str:
                 f"<div class=\"news-item\"><a href=\"{_esc(it.get('url', ''))}\" target=\"_blank\" rel=\"noopener\">{_esc(it.get('title', ''))}</a>"
                 f"<div class=\"muted\">{_esc(it.get('source', ''))} · {_esc(_fmt_dt(it.get('published_at', '')))}</div></div>"
             )
-        news_html = "".join(rows_html)
+        news_html = _with_see_more(rows_html, STOCK_NEWS_SHOWN, "stock")
     else:
-        news_html = "<p class=\"muted\">Belum ada berita tercatat untuk emiten ini.</p>"
+        news_html = "<p class=\"muted\">Tidak ada berita dalam 3 hari terakhir.</p>"
     news_card = f"<div class=\"card\"><h2>📰 Berita {_esc(code)}</h2>{news_html}</div>"
 
     body = (f"<p><a href=\"/\">← Cari saham lain</a></p>"
