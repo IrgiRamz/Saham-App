@@ -13,7 +13,7 @@ from app.services.momentum import run_momentum_scan
 from app.services.scan_store import record_swing
 from app.services.notifier import notifier_service
 from app.services.news import fetch_news
-from app.services.terminal import build_home_page, build_not_found_page, build_stock_page, is_known_ticker
+from app.services.terminal import build_home_page, build_live_fragment, build_not_found_page, build_stock_page, is_known_ticker
 
 # Logging Setup
 logging.basicConfig(
@@ -198,6 +198,15 @@ def stock_page(ticker: str):
     if not is_known_ticker(ticker):
         return HTMLResponse(content=build_not_found_page(ticker), status_code=404)
     return build_stock_page(ticker)
+
+@app.get("/live-fragment", response_class=HTMLResponse)
+def live_fragment():
+    """Fragmen HTML seksi "Live Sekarang" di beranda Terminal Saham
+    (permintaan Irgi 2026-12-07): kandidat Swing + Agresif dihitung live
+    saat beranda dibuka (cache 5 menit di live_screen). Endpoint ini TIDAK
+    mengirim WA dan TIDAK mengubah data/latest_scans.json — sinyal resmi
+    tetap hasil scan cron 16:05 & 18:00 WIB."""
+    return build_live_fragment()
 
 @app.get("/health")
 def health_check():
