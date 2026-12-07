@@ -3,9 +3,11 @@ Terminal Saham — halaman web pertama Saham-App (disetujui Irgi 2026-12-06).
 
 Dua halaman server-rendered, ringan, responsif HP:
 - GET /               : pencarian kode saham (autocomplete 623 ticker lokal)
-                        + seksi "Sinyal Terakhir" (hasil scan Swing & Agresif
-                        dari data/latest_scans.json) + berita terbaru lintas
-                        emiten.
+                        + seksi "Live Sekarang" (kandidat dihitung live saat
+                        dibuka, fragmen dari GET /live-fragment, cache 5
+                        menit) + seksi "Sinyal Terakhir" (hasil scan resmi
+                        Swing & Agresif dari data/latest_scans.json) +
+                        berita terbaru lintas emiten.
 - GET /saham/{ticker} : header harga, chart widget TradingView, panel
                         Trading Plan versi SWING (rumus screener) dan versi
                         AGRESIF (rumus momentum), peringatan blokir dividen,
@@ -263,6 +265,85 @@ def _latest_scans_html() -> str:
             f"{''.join(groups)}</div>")
 
 
+def build_live_fragment() -> str:
+    """Fragmen HTML seksi "Live Sekarang" untuk GET /live-fragment
+    (permintaan Irgi 2026-12-07): kandidat Swing + Agresif dihitung LIVE
+    saat beranda dibuka (cache 5 menit di live_screen), dengan label waktu
+    hitung. Hasil SEMENTARA — sinyal resmi tetap scan 16:05 & 18:00.
+    Gagal hitung (mis. TradingView tak terjangkau) = pesan sopan, bukan 500."""
+    from app.services.live_screen import get_live_screen
+    try:
+        data = get_live_screen()
+    except Exception as exc:
+        logger.warning(f"[WEB] Screening live gagal: {exc}")
+        return ("<p class=\"muted\">⚠️ Hitungan live sedang tidak bisa "
+                "dijalankan (sumber data pasar tidak terjangkau). Coba "
+                "muat ulang beberapa saat lagi — sinyal resmi tetap tampil "
+                "di seksi Sinyal Terakhir di bawah.</p>")
+
+    try:
+        jam = f"{datetime.fromisoformat(str(data.get('computed_at', ''))):%H:%M}"
+    except Exception:
+        jam = "?"
+    parts: List[str] = [
+        f"<p class=\"muted\">Live per {_esc(jam)} WIB — hasil sementara dari "
+        f"data pasar terkini. Sinyal resmi tetap hasil scan Agresif 16:05 "
+        f"&amp; Swing 18:00 WIB.</p>"
+    ]
+
+    swing = data.get("swing") or {}
+    if swing.get("bearish"):
+        parts.append(
+            "<p style=\"margin:14px 0 4px\"><b>📊 Swing</b></p>"
+            f"<p class=\"muted\">IHSG bearish/berisiko "
+            f"({_esc(swing.get('reason', ''))}) — Swing silent mode, "
+            f"tidak ada kandidat.</p>")
+    else:
+        sigs = swing.get("signals") or []
+        if sigs:
+            rows = []
+            for s in sigs:
+                rows.append(_scan_signal_row(s.get("ticker", ""),
+                    f"Tutup {_fmt_rp(s.get('close'))} · "
+                    f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
+                    f"TP <span class=\"plan-tp\">{_fmt_rp(s.get('tp'))}</span>"))
+            sw_rows = "".join(rows)
+        else:
+            sw_rows = "<p class=\"muted\">0 kandidat lolos filter Swing saat ini.</p>"
+        parts.append(
+            f"<p style=\"margin:14px 0 4px\"><b>📊 Swing</b></p>{sw_rows}")
+
+    agresif = data.get("agresif") or {}
+    sigs = agresif.get("signals") or []
+    if sigs:
+        rows = []
+        for s in sigs:
+            rows.append(_scan_signal_row(s.get("ticker", ""),
+                f"Tutup {_fmt_rp(s.get('close'))} ({_fmt_pct(s.get('change'))}) · "
+                f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
+                f"TP1 <span class=\"plan-tp\">{_fmt_rp(s.get('tp1'))}</span> · "
+                f"{_esc(s.get('lots', ''))} lot"))
+        ag_rows = "".join(rows)
+    else:
+        ag_rows = "<p class=\"muted\">0 sinyal Agresif saat ini.</p>"
+    radar = agresif.get("radar") or []
+    radar_html = ""
+    if radar:
+        rows = []
+        for r in radar:
+            kurang = "; ".join(str(m) for m in (r.get("missing") or []))
+            rows.append(_scan_signal_row(r.get("ticker", ""),
+                f"Tutup {_fmt_rp(r.get('close'))} ({_fmt_pct(r.get('change'))})"
+                f"<div class=\"muted\">Kurang: {_esc(kurang)}</div>"))
+        radar_html = ("<p style=\"margin:12px 0 4px\"><b>📡 Radar</b> "
+                      "<span class=\"muted\">pantauan saja, BUKAN sinyal beli</span></p>"
+                      + "".join(rows))
+    parts.append(
+        f"<p style=\"margin:14px 0 4px\"><b>🔥 Agresif</b></p>{ag_rows}{radar_html}")
+
+    return "".join(parts)
+
+
 def build_home_page() -> str:
     codes = known_codes()
     latest = _recent_news(news_service.load_news())
@@ -288,6 +369,10 @@ def build_home_page() -> str:
         <div class="suggest" id="suggest" style="display:none"></div>
       </div>
       <p class="muted">{len(codes)} emiten terdaftar.</p>
+    </div>
+    <div class="card">
+      <h2>⚡ Live Sekarang</h2>
+      <div id="live-box"><p class="muted">Menghitung sinyal live...</p></div>
     </div>
     {_latest_scans_html()}
     <div class="card">
@@ -315,6 +400,10 @@ def build_home_page() -> str:
         }}
       }});
       document.addEventListener('click', (e) => {{ if (!e.target.closest('.search-box')) box.style.display = 'none'; }});
+      fetch('/live-fragment')
+        .then(r => r.text())
+        .then(h => {{ document.getElementById('live-box').innerHTML = h; }})
+        .catch(() => {{ document.getElementById('live-box').innerHTML = '<p class="muted">Gagal memuat hitungan live. Sinyal resmi ada di seksi Sinyal Terakhir di bawah.</p>'; }});
     </script>
     """
     return _page("Terminal Saham", body)
