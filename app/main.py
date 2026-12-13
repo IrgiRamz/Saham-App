@@ -60,9 +60,10 @@ async def process_stock_scan_background():
         # tidak boleh menggagalkan alur WA di bawah.
         record_swing(signals)
 
-        # Check 1: Market Regime IHSG Bearish (Silent Exit - Tidak Kirim Pesan WA)
+        # Check 1: Market Regime IHSG Bearish (Silent Exit - Tidak Kirim Pesan WA).
+        # Kandidat pantauan di marker sudah dicatat record_swing untuk terminal.
         if signals and len(signals) == 1 and signals[0].get("is_market_bearish"):
-            logger.info("[INFO] Kondisi IHSG bearish/berisiko. Screening dibatalkan dan silent mode aktif (tidak ada notifikasi dikirim).")
+            logger.info("[INFO] Kondisi IHSG bearish/berisiko. Silent mode sinyal beli aktif (tidak ada notifikasi dikirim); kandidat pantauan tercatat untuk terminal.")
             return
 
         # Check 2: 0 Sinyal Kualifikasi (Silent Exit - Tidak Kirim Pesan WA)
