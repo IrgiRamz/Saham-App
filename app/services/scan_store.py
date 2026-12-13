@@ -10,7 +10,10 @@ Struktur file:
 {
   "swing":   {"scanned_at": "<ISO WIB>", "signals": [
       {"ticker", "close", "sl", "tp", "sl_percent", "tp_percent",
-       "score", "date"}]},
+       "score", "date"}],
+     "bearish": bool, "reason": str,
+     "watch": [bentuk sama seperti signals; hanya terisi saat bearish,
+               pantauan saja BUKAN sinyal beli (keputusan Irgi 2026-12-13)]},
   "agresif": {"scanned_at": "<ISO WIB>", "signals": [
       {"ticker", "close", "change", "sl", "tp1", "lots",
        "risk_rp", "position_rp"}],
@@ -67,26 +70,45 @@ def _write_section(section: str, payload: Dict[str, Any]) -> None:
         logger.warning(f"[SCAN-STORE] Gagal menyimpan hasil scan {section}: {exc}")
 
 
+def _swing_entry(s: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "ticker": s.get("ticker"),
+        "close": s.get("close"),
+        "sl": s.get("stop_loss"),
+        "tp": s.get("take_profit"),
+        "sl_percent": s.get("sl_percent"),
+        "tp_percent": s.get("tp_percent"),
+        "score": s.get("score"),
+        "date": s.get("date"),
+    }
+
+
 def record_swing(signals: List[Dict[str, Any]]) -> None:
     """Simpan hasil scan Swing. Marker bearish (silent mode) dicatat sebagai
-    0 sinyal: scan-nya tetap jalan, hanya tidak menghasilkan kandidat."""
+    0 sinyal beli resmi, plus alasan regime dan daftar "watch": kandidat
+    yang lolos filter saham untuk ditampilkan terminal sebagai pantauan
+    dengan peringatan IHSG anjlok (keputusan Irgi 2026-12-13)."""
     try:
-        entries: List[Dict[str, Any]] = []
         is_bearish = bool(signals) and len(signals) == 1 \
             and bool(signals[0].get("is_market_bearish"))
-        if signals and not is_bearish:
-            for s in signals:
-                entries.append({
-                    "ticker": s.get("ticker"),
-                    "close": s.get("close"),
-                    "sl": s.get("stop_loss"),
-                    "tp": s.get("take_profit"),
-                    "sl_percent": s.get("sl_percent"),
-                    "tp_percent": s.get("tp_percent"),
-                    "score": s.get("score"),
-                    "date": s.get("date"),
-                })
-        _write_section("swing", {"scanned_at": _now_iso(), "signals": entries})
+        if is_bearish:
+            payload = {
+                "scanned_at": _now_iso(),
+                "signals": [],
+                "bearish": True,
+                "reason": signals[0].get("reason") or "",
+                "watch": [_swing_entry(s)
+                          for s in (signals[0].get("watch") or [])],
+            }
+        else:
+            payload = {
+                "scanned_at": _now_iso(),
+                "signals": [_swing_entry(s) for s in (signals or [])],
+                "bearish": False,
+                "reason": "",
+                "watch": [],
+            }
+        _write_section("swing", payload)
     except Exception as exc:
         logger.warning(f"[SCAN-STORE] record_swing gagal: {exc}")
 
