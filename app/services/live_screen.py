@@ -109,24 +109,31 @@ def _compute() -> Dict[str, Any]:
     raw_swing = screener_service.run_screening()
     is_bearish = bool(raw_swing) and len(raw_swing) == 1 \
         and bool(raw_swing[0].get("is_market_bearish"))
+
+    def _entry(s: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "ticker": s.get("ticker"),
+            "close": s.get("close"),
+            "sl": s.get("stop_loss"),
+            "tp": s.get("take_profit"),
+            "sl_percent": s.get("sl_percent"),
+            "tp_percent": s.get("tp_percent"),
+            "score": s.get("score"),
+            "date": s.get("date"),
+        }
+
     if is_bearish:
+        # Sinyal beli resmi nol; kandidat lolos filter saham tampil sebagai
+        # pantauan + peringatan IHSG anjlok (keputusan Irgi 2026-12-13).
         swing: Dict[str, Any] = {
             "signals": [], "bearish": True,
             "reason": raw_swing[0].get("reason") or "",
+            "watch": [_entry(s) for s in (raw_swing[0].get("watch") or [])],
         }
     else:
         swing = {
-            "signals": [{
-                "ticker": s.get("ticker"),
-                "close": s.get("close"),
-                "sl": s.get("stop_loss"),
-                "tp": s.get("take_profit"),
-                "sl_percent": s.get("sl_percent"),
-                "tp_percent": s.get("tp_percent"),
-                "score": s.get("score"),
-                "date": s.get("date"),
-            } for s in (raw_swing or [])],
-            "bearish": False, "reason": "",
+            "signals": [_entry(s) for s in (raw_swing or [])],
+            "bearish": False, "reason": "", "watch": [],
         }
 
     # --- Agresif: sinyal penuh + radar dari satu sapuan momentum.
