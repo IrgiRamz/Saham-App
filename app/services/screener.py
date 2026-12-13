@@ -433,25 +433,25 @@ class StockScreener:
 
     def run_screening(self, tickers: List[str] = None) -> List[Dict[str, Any]]:
         """
-        Menjalankan screening dengan Silent Mode pada Market Regime Filter IHSG.
-        Jika IHSG Bearish/Berisiko, langsung early return dan aktifkan silent mode (tanpa pengiriman notifikasi WA).
+        Menjalankan screening dengan Market Regime Filter IHSG.
+
+        Regime bearish/berisiko = Silent Mode untuk SINYAL BELI: tidak ada
+        sinyal resmi dan tidak ada notifikasi WA. Sejak keputusan Irgi
+        2026-12-13, screening sahamnya TETAP dijalankan saat regime buruk
+        dan kandidat yang lolos filter saham dikembalikan sebagai daftar
+        "watch" (pantauan saja, BUKAN sinyal beli) di dalam marker bearish,
+        supaya Terminal Saham bisa menampilkannya dengan peringatan
+        "IHSG anjlok / di luar regime". Aturan filter saham tidak berubah.
         """
         # 1. Market Regime Filter (Check IHSG via TradingView)
         market_regime = check_market_regime()
-        if market_regime.get("is_bearish"):
+        is_bearish = bool(market_regime.get("is_bearish"))
+        if is_bearish:
             logger.info(
-                "[INFO] Kondisi IHSG bearish/berisiko. "
-                "Screening dibatalkan dan silent mode aktif (tidak ada notifikasi dikirim)."
+                "[INFO] Kondisi IHSG bearish/berisiko. Silent mode untuk "
+                "sinyal beli (tidak ada notifikasi dikirim); screening "
+                "tetap jalan untuk daftar pantauan terminal."
             )
-            return [{
-                "is_market_bearish": True,
-                "ihsg_close": market_regime.get("ihsg_close"),
-                "ihsg_ma20": market_regime.get("ihsg_ma20"),
-                "ihsg_ma50": market_regime.get("ihsg_ma50"),
-                "change_percent": market_regime.get("change_percent"),
-                "reason": market_regime.get("reason"),
-                "date": market_regime.get("date")
-            }]
 
         all_tickers = tickers or get_all_idx_tickers()
         logger.info(
@@ -494,6 +494,19 @@ class StockScreener:
             f"Screening selesai. Lolos kualifikasi: {len(matched_signals)} emiten. "
             f"Diambil Top {len(final_signals)} emiten terbaik."
         )
+
+        if is_bearish:
+            # Sinyal beli resmi tetap nol; kandidat hanya pantauan terminal.
+            return [{
+                "is_market_bearish": True,
+                "ihsg_close": market_regime.get("ihsg_close"),
+                "ihsg_ma20": market_regime.get("ihsg_ma20"),
+                "ihsg_ma50": market_regime.get("ihsg_ma50"),
+                "change_percent": market_regime.get("change_percent"),
+                "reason": market_regime.get("reason"),
+                "date": market_regime.get("date"),
+                "watch": final_signals,
+            }]
         return final_signals
 
 
