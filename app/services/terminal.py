@@ -201,6 +201,34 @@ def _scan_signal_row(code: str, inner: str) -> str:
             f"{_esc(code)}</a>{inner}</div>")
 
 
+def _swing_signal_rows(entries: List[Dict[str, Any]]) -> str:
+    rows = []
+    for s in entries:
+        rows.append(_scan_signal_row(s.get("ticker", ""),
+            f"Tutup {_fmt_rp(s.get('close'))} · "
+            f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
+            f"TP <span class=\"plan-tp\">{_fmt_rp(s.get('tp'))}</span>"))
+    return "".join(rows)
+
+
+def _swing_bearish_html(swing: Dict[str, Any]) -> str:
+    """Regime IHSG buruk: 0 sinyal beli resmi, tetapi kandidat yang lolos
+    filter saham tetap ditampilkan sebagai pantauan + peringatan
+    "IHSG anjlok / di luar regime" (keputusan Irgi 2026-12-13)."""
+    reason = _esc(swing.get("reason", ""))
+    reason_txt = f" ({reason})" if reason else ""
+    out = (f"<p class=\"muted\">⚠️ IHSG anjlok / di luar regime{reason_txt} · "
+           f"0 sinyal beli resmi, Swing silent mode.</p>")
+    watch = swing.get("watch") or []
+    if watch:
+        out += ("<p style=\"margin:12px 0 4px\"><b>👀 Pantauan Swing</b> "
+                "<span class=\"muted\">lolos filter saham, BUKAN sinyal beli</span></p>"
+                + _swing_signal_rows(watch))
+    else:
+        out += "<p class=\"muted\">0 kandidat lolos filter saham juga.</p>"
+    return out
+
+
 def _latest_scans_html() -> str:
     """Seksi "Sinyal Terakhir" di beranda (permintaan Irgi 2026-12-06):
     hasil scan Swing + Agresif terakhir dari data/latest_scans.json.
@@ -212,17 +240,12 @@ def _latest_scans_html() -> str:
 
     swing = data.get("swing") or {}
     if swing:
-        sigs = swing.get("signals") or []
-        if sigs:
-            rows = []
-            for s in sigs:
-                rows.append(_scan_signal_row(s.get("ticker", ""),
-                    f"Tutup {_fmt_rp(s.get('close'))} · "
-                    f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
-                    f"TP <span class=\"plan-tp\">{_fmt_rp(s.get('tp'))}</span>"))
-            sw_rows = "".join(rows)
+        if swing.get("bearish"):
+            sw_rows = _swing_bearish_html(swing)
         else:
-            sw_rows = "<p class=\"muted\">0 sinyal pada scan terakhir.</p>"
+            sigs = swing.get("signals") or []
+            sw_rows = (_swing_signal_rows(sigs) if sigs else
+                       "<p class=\"muted\">0 sinyal pada scan terakhir.</p>")
         groups.append(
             f"<p style=\"margin:14px 0 4px\"><b>📊 Swing</b> "
             f"<span class=\"muted\">scan terakhir: {_esc(_fmt_dt(swing.get('scanned_at', '')))}</span></p>"
@@ -295,21 +318,11 @@ def build_live_fragment() -> str:
     if swing.get("bearish"):
         parts.append(
             "<p style=\"margin:14px 0 4px\"><b>📊 Swing</b></p>"
-            f"<p class=\"muted\">IHSG bearish/berisiko "
-            f"({_esc(swing.get('reason', ''))}) — Swing silent mode, "
-            f"tidak ada kandidat.</p>")
+            + _swing_bearish_html(swing))
     else:
         sigs = swing.get("signals") or []
-        if sigs:
-            rows = []
-            for s in sigs:
-                rows.append(_scan_signal_row(s.get("ticker", ""),
-                    f"Tutup {_fmt_rp(s.get('close'))} · "
-                    f"SL <span class=\"plan-sl\">{_fmt_rp(s.get('sl'))}</span> · "
-                    f"TP <span class=\"plan-tp\">{_fmt_rp(s.get('tp'))}</span>"))
-            sw_rows = "".join(rows)
-        else:
-            sw_rows = "<p class=\"muted\">0 kandidat lolos filter Swing saat ini.</p>"
+        sw_rows = (_swing_signal_rows(sigs) if sigs else
+                   "<p class=\"muted\">0 kandidat lolos filter Swing saat ini.</p>")
         parts.append(
             f"<p style=\"margin:14px 0 4px\"><b>📊 Swing</b></p>{sw_rows}")
 
